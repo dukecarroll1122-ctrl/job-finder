@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job finder</title>
+<meta name="claude:search" content="A job search page that pulls tech openings from Indeed, ZipRecruiter and Dice and lists them with apply links. You can filter by job type and place, and mark jobs as applied or hidden.">
+<style>
+/* layout: one column, filters on top, a ruled list of jobs */
+:root{--bg:#f4f7f6;--card:#fff;--ink:#15211f;--mute:#566662;--line:#d5dfdc;--accent:#0b6b5d;--on:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#101716;--card:#17211f;--ink:#e6efec;--mute:#9db0ab;--line:#2b3a37;--accent:#55c7b3;--on:#06201b}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#101716;--card:#17211f;--ink:#e6efec;--mute:#9db0ab;--line:#2b3a37;--accent:#55c7b3;--on:#06201b}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:46rem;margin:auto;padding:24px 16px}
+h1{margin:0 0 4px;font-size:1.7rem}
+p{margin:4px 0;color:var(--mute)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+button,select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer}
+button[aria-pressed="true"],#go{background:var(--accent);color:var(--on);border-color:var(--accent)}
+button:disabled{opacity:.6;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+ul{list-style:none;padding:0;margin:0}
+li{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin-bottom:8px}
+li a{color:var(--accent);font-weight:600}
+li .bar{margin:8px 0 0}
+</style>
+</head>
+<body>
+<main>
+<h1>Job finder</h1>
+<p>Detroit, Southfield and remote openings from Indeed, ZipRecruiter and Dice, $20/hour and up. Found with AI-powered search, so check details with the employer.</p>
+<div class="bar">
+  <button id="go">Search for jobs</button>
+  <select id="type" aria-label="Job type"><option value="">All job types</option></select>
+  <select id="place" aria-label="Location"><option value="">All locations</option></select>
+  <button id="senior" aria-pressed="false">Show senior roles</button>
+  <button id="ghost" aria-pressed="false">Hide possible ghost jobs</button>
+</div>
+<div class="bar" id="tabs"></div>
+<p id="status" role="status"></p>
+<ul id="list"></ul>
+</main>
+<script>
+const TYPES = {"IT support":["IT support"],"Software developer":["junior software developer"],"QA tester":["quality assurance tester"],"Internships":["software intern","internship"]};
+const PLACES = ["Detroit, MI","Southfield, MI","remote"];
+
+// Indeed's tool answers in markdown, one "**Job Title:**" block per job.
+function parseJobs(text){
+  return text.split("**Job Title:**").slice(1).map(b=>{
+    const f = n => (b.match(new RegExp("\\*\\*"+n+":\\*\\*\\s*(.+)"))||[])[1]?.trim()||"";
+    return {title:b.split("\n")[0].trim(),company:f("Company"),location:f("Location"),posted:f("Posted on"),pay:f("Compensation"),url:f("View Job URL")};
+  }).filter(j=>j.title && j.url.startsWith("https://"));
+}
+// Jobs with no listed pay are kept.
+function paysEnough(pay){
+  const n = (pay.match(/\$[\d,.]+/g)||[]).map(s=>+s.replace(/[$,]/g,""));
+  if(!n.length) return true;
+  const top = Math.max(...n);
+  if(/hour/i.test(pay)) return top>=20;
+  if(/year/i.test(pay)) return top>=41600;
+  return true;
+}
+// ZipRecruiter answers with structured results and annual salaries.
+function zipJobs(p){
+  return (p?.results||[]).map(r=>{
+    const {min_annual:lo,max_annual:hi}=r.salary||{}, money=n=>"$"+n.toLocaleString("en-US");
+    return {title:r.title||"",company:r.company||"",location:(r.location||"").replace(/, Michigan$/,", MI"),
+      posted:r.days_ago>=0?new Date(Date.now()-r.days_ago*864e5).toLocaleDateString("en-US",{month:"long",day:"numeric",year:"numeric"}):"",
+      pay:hi||lo?(lo&&hi&&lo!==hi?money(lo)+" - "+money(hi):money(hi||lo))+" a year":"",url:r.job_redirect_url||""};
+  }).filter(j=>j.title && j.url.startsWith("https://"));
+}
+// Dice salaries are free text such as "Depends on Experience".
+function diceJobs(p){
+  return (p?.data||[]).map(r=>({title:r.title||"",company:r.companyName||"",
+    location:r.isRemote?"Remote":(r.jobLocation?.displayName||"").replace(/, Michigan(, USA)?$/,", MI"),
+    posted:r.postedDate?new Date(r.postedDate).toLocaleDateString("en-US",{month:"long",day:"numeric",year:"numeric"}):"",
+    pay:/\d/.test(r.salary||"")?r.salary:"",url:r.detailsPageUrl||""})).filter(j=>j.title && j.url.startsWith("https://"));
+}
+function resumeFor(title){
+  if(/\b(IT|help ?desk|support|technician|desktop)\b/i.test(title)) return "IT";
+  if(/software|developer|engineer|programmer|\bQA\b|quality|test|web/i.test(title)) return "Software_Engineering";
+  return "General";
+}
+const SOURCES = {
+  Indeed:{ args:(q,place)=>({search:q,location:place,country_code:"US"}), parse:p=>parseJobs(String(p?.result ?? p)) },
+  ZipRecruiter:{ args:(q,place)=>place==="remote"?{job_role:q,location_types:["REMOTE"]}:{job_role:q,location:place,country_admin_code:"US"}, parse:zipJobs },
+  Dice:{ args:(q,place)=>({keyword:q,jobs_per_page:10,...(place==="remote"?{workplace_types:["Remote"]}:{location:place,radius:25,radius_unit:"mi",workplace_types:["On-Site","Hybrid"]})}), parse:diceJobs }
+};
+// Warning signs only: no job board says whether an employer is really hiring.
+function ghostSigns(j,firstSeen,now=Date.now()){
+  const days = t => Math.floor((now-t)/864e5), signs=[];
+  const posted=Date.parse(j.posted), age=posted?days(posted):0, seen=firstSeen?days(firstSeen):0;
+  if(age>30) signs.push("posted "+age+" days ago");
+  if(seen>30) signs.push("still listed "+seen+" days after you first saw it");
+  if(!j.pay) signs.push("no pay listed");
+  return {signs, likely: age>30||seen>30};
+}
+const isSenior = t => /\b(senior|sr\.?|lead|manager|principal|director|architect|staff|tier 3|III)\b/i.test(t);
+const keyOf = j => encodeURIComponent((j.title+"|"+j.company+"|"+j.location).toLowerCase()).replace(/\./g,"%2E").slice(0,400);
+
+if(typeof document!=="undefined"){
+const $ = id => document.getElementById(id);
+const say = t => $("status").textContent = t;
+let seen = {}, jobs = [], marks = {}, tab = "new", showSenior = false, hideGhosts = false, when = "", col = null;
+try{ ({jobs,when} = JSON.parse(localStorage.getItem("jobs"))||{jobs,when}); }catch{}
+try{ seen = JSON.parse(localStorage.getItem("seen"))||{}; }catch{}
+for(const t in TYPES) $("type").add(new Option(t,t));
+for(const p of PLACES) $("place").add(new Option(p==="remote"?"Remote":p,p));
+
+function el(tag,text){ const e=document.createElement(tag); if(text) e.textContent=text; return e; }
+function btn(label,fn){ const b=el("button",label); b.onclick=fn; return b; }
+
+async function mark(j,state){
+  const k = keyOf(j), old = marks[k];
+  if(state) marks[k] = {state,title:j.title,company:j.company,location:j.location,url:j.url,pay:j.pay,posted:j.posted,source:j.source||"",at:new Date().toISOString()};
+  else delete marks[k];
+  render();
+  try{
+    if(!col) throw 0;
+    await (state ? col.doc(k).set(marks[k]) : col.doc(k).delete());
+  }catch{
+    if(old) marks[k]=old; else delete marks[k];
+    render(); say("That change could not be saved. Open this page signed in to Claude and try again.");
+  }
+}
+
+function render(){
+  const type=$("type").value, place=$("place").value;
+  // Saved jobs stay listed even after they drop out of search results.
+  const all = tab==="new"
+    ? jobs.filter(j=>!marks[keyOf(j)] && (showSenior||!isSenior(j.title)) && (!hideGhosts||!ghostSigns(j,seen[keyOf(j)]).likely) && (!type||j.types.includes(type)) && (!place||j.places.includes(place)))
+    : Object.values(marks).filter(m=>m.state===tab);
+  all.sort((a,b)=>(Date.parse(b.posted)||0)-(Date.parse(a.posted)||0));
+  const count = s => Object.values(marks).filter(m=>m.state===s).length;
+  $("tabs").replaceChildren(...[["new","To apply"],["applied","Applied ("+count("applied")+")"],["hidden","Hidden ("+count("hidden")+")"]].map(([id,label])=>{
+    const b=btn(label,()=>{tab=id;render();}); b.setAttribute("aria-pressed",tab===id); return b; }));
+  $("list").replaceChildren(...all.map(j=>{
+    const li=el("li"), a=el("a",j.title); a.href=j.url; a.target="_blank"; a.rel="noopener";
+    const acts=el("div"); acts.className="bar";
+    if(tab==="new") acts.append(btn("Mark applied",()=>mark(j,"applied")),btn("Hide",()=>mark(j,"hidden")));
+    else acts.append(btn("Move back",()=>mark(j,null)));
+    const g=ghostSigns(j,seen[keyOf(j)]);
+    li.append(a,el("p",[j.company,j.location,j.pay||"Pay not listed"].join(" · ")),el("p",[j.posted&&"Posted "+j.posted,j.source].filter(Boolean).join(" · ")),el("p","Send: Randy_Carroll_Resume_"+resumeFor(j.title)+".pdf"),...(g.signs.length?[el("p",(g.likely?"⚠ Possible ghost job: ":"Check: ")+g.signs.join(", "))]:[]),acts);
+    return li;
+  }));
+  if(!all.length) $("list").append(el("li",tab==="new"?(jobs.length?"No jobs match these filters.":"Press Search for jobs to find openings."):"Nothing here yet."));
+  say(when?"Last searched "+when+". "+all.length+" shown.":"");
+}
+
+async function search(){
+  $("go").disabled=true;
+  try{
+    say("Connecting… If Claude asks to use Indeed, ZipRecruiter or Dice, choose Allow.");
+    // claude.use can stay silent for a minute where the page isn't really hosted by Claude.
+    const mcp = await Promise.race([window.claude?.use("mcp"), new Promise(r=>setTimeout(r,15000,null))]);
+    if(!mcp) return say("Search can't run in this view. Open the page's claude.ai link in a browser where you're signed in (not the file preview).");
+    const found = new Map(), failed = {}; let done=0, lastError="";
+    const runs = Object.entries(TYPES).flatMap(([type,qs])=>qs.flatMap(q=>PLACES.map(place=>({type,q,place}))));
+    const names = Object.keys(SOURCES), total = runs.length*names.length;
+    await Promise.all(names.map(async source=>{
+      for(const {type,q,place} of runs){
+        try{
+          const res = await mcp.callTool(source,"search_jobs",SOURCES[source].args(q,place));
+          let p = res.payload;
+          if(typeof p==="string"){ try{p=JSON.parse(p);}catch{} }
+          for(const j of SOURCES[source].parse(p)){
+            if(!paysEnough(j.pay)) continue;
+            const k=keyOf(j), have=found.get(k) || {...j,source,types:[],places:[]};
+            if(!have.types.includes(type)) have.types.push(type);
+            if(!have.places.includes(place)) have.places.push(place);
+            found.set(k,have);
+          }
+        }catch(e){ failed[source]=(failed[source]||0)+1; lastError=e?.message||e?.code||""; }
+        say("Searching: "+(++done)+" of "+total+" done");
+      }
+    }));
+    const failures = Object.values(failed).reduce((a,b)=>a+b,0);
+    if(failures===total) return say("The search failed. Check that Indeed, ZipRecruiter and Dice are connected in Claude, then try again. "+lastError);
+    for(const k of found.keys()) seen[k] ??= Date.now();
+    try{ localStorage.setItem("seen",JSON.stringify(seen)); }catch{}
+    jobs=[...found.values()]; when=new Date().toLocaleString();
+    try{ localStorage.setItem("jobs",JSON.stringify({jobs,when})); }catch{}
+    render();
+    if(failures) say("Some searches failed ("+Object.entries(failed).map(([n,c])=>n+": "+c+" of "+runs.length).join(", ")+"), so jobs may be missing.");
+  } catch(e){ say("The search stopped: "+(e?.message||e?.code||e)); }
+  finally { $("go").disabled=false; }
+}
+
+$("go").onclick=search;
+$("type").onchange=$("place").onchange=render;
+$("ghost").onclick=()=>{hideGhosts=!hideGhosts;$("ghost").setAttribute("aria-pressed",hideGhosts);render();};
+$("senior").onclick=()=>{showSenior=!showSenior;$("senior").setAttribute("aria-pressed",showSenior);render();};
+render();
+
+(async()=>{
+  const db = await window.claude?.use("db"), user = await window.claude?.use("user");
+  if(!db||!user) return;
+  col = db.collection("data/users/"+await user.id());
+  col.onSnapshot(s=>{ marks=Object.fromEntries(s.docs.map(d=>[d.id,d.data()])); render(); });
+})();
+}
+</script>
+</body>
+</html>
