@@ -1,6 +1,6 @@
 # Job finder
 
-One-page app that searches Indeed, ZipRecruiter and Dice for tech jobs around Detroit, Southfield and remote.
+One-page app that searches Indeed, ZipRecruiter and Dice for tech and everyday jobs around Detroit, Southfield and remote.
 
 - Drops jobs whose listed pay tops out under $20/hour
 - Flags possible ghost jobs (old or long-listed postings)

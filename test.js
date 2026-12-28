@@ -16,4 +16,6 @@ assert(ghostSigns({posted:"December 20, 2026",pay:"x"},now-40*864e5,now).likely)
 assert.strictEqual(ghostSigns({posted:"",pay:"x"},0,now).signs.length,0);
 const [d]=diceJobs({data:[{title:"IT Support Specialist",companyName:"Slate Auto",jobLocation:{displayName:"Troy, Michigan, USA"},postedDate:"2026-10-24T09:57:16Z",salary:"Depends on Experience",detailsPageUrl:"https://x"}]});
 assert.deepStrictEqual([d.location,d.pay,d.posted],["Troy, MI","","October 24, 2026"]);
+assert.strictEqual(resumeFor("Customer Support Associate",["Regular jobs"]),"General");
+assert.strictEqual(resumeFor("IT Support",["IT support","Regular jobs"]),"IT");
 console.log("ok");

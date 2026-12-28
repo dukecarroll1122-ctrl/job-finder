@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Job finder</title>
-<meta name="claude:search" content="A job search page that pulls tech openings from Indeed, ZipRecruiter and Dice and lists them with apply links. You can filter by job type and place, and mark jobs as applied or hidden.">
+<meta name="claude:search" content="A job search page that pulls tech and everyday job openings from Indeed, ZipRecruiter and Dice and lists them with apply links. You can filter by job type and place, and mark jobs as applied or hidden.">
 <style>
 /* layout: one column, filters on top, a ruled list of jobs */
 :root{--bg:#f4f7f6;--card:#fff;--ink:#15211f;--mute:#566662;--line:#d5dfdc;--accent:#0b6b5d;--on:#fff}
@@ -41,7 +41,7 @@ li .bar{margin:8px 0 0}
 <ul id="list"></ul>
 </main>
 <script>
-const TYPES = {"IT support":["IT support"],"Software developer":["junior software developer"],"QA tester":["quality assurance tester"],"Internships":["software intern","internship"]};
+const TYPES = {"IT support":["IT support"],"Software developer":["junior software developer"],"QA tester":["quality assurance tester"],"Internships":["software intern","internship"],"Regular jobs":["customer service","warehouse","administrative assistant"]};
 const PLACES = ["Detroit, MI","Southfield, MI","remote"];
 
 // Indeed's tool answers in markdown, one "**Job Title:**" block per job.
@@ -76,7 +76,8 @@ function diceJobs(p){
     posted:r.postedDate?new Date(r.postedDate).toLocaleDateString("en-US",{month:"long",day:"numeric",year:"numeric"}):"",
     pay:/\d/.test(r.salary||"")?r.salary:"",url:r.detailsPageUrl||""})).filter(j=>j.title && j.url.startsWith("https://"));
 }
-function resumeFor(title){
+function resumeFor(title,types=[]){
+  if(types.length===1 && types[0]==="Regular jobs") return "General";
   if(/\b(IT|help ?desk|support|technician|desktop)\b/i.test(title)) return "IT";
   if(/software|developer|engineer|programmer|\bQA\b|quality|test|web/i.test(title)) return "Software_Engineering";
   return "General";
@@ -112,7 +113,7 @@ function btn(label,fn){ const b=el("button",label); b.onclick=fn; return b; }
 
 async function mark(j,state){
   const k = keyOf(j), old = marks[k];
-  if(state) marks[k] = {state,title:j.title,company:j.company,location:j.location,url:j.url,pay:j.pay,posted:j.posted,source:j.source||"",at:new Date().toISOString()};
+  if(state) marks[k] = {state,title:j.title,company:j.company,location:j.location,url:j.url,pay:j.pay,posted:j.posted,source:j.source||"",types:j.types||[],at:new Date().toISOString()};
   else delete marks[k];
   render();
   try{
@@ -140,7 +141,7 @@ function render(){
     if(tab==="new") acts.append(btn("Mark applied",()=>mark(j,"applied")),btn("Hide",()=>mark(j,"hidden")));
     else acts.append(btn("Move back",()=>mark(j,null)));
     const g=ghostSigns(j,seen[keyOf(j)]);
-    li.append(a,el("p",[j.company,j.location,j.pay||"Pay not listed"].join(" · ")),el("p",[j.posted&&"Posted "+j.posted,j.source].filter(Boolean).join(" · ")),el("p","Send: Randy_Carroll_Resume_"+resumeFor(j.title)+".pdf"),...(g.signs.length?[el("p",(g.likely?"⚠ Possible ghost job: ":"Check: ")+g.signs.join(", "))]:[]),acts);
+    li.append(a,el("p",[j.company,j.location,j.pay||"Pay not listed"].join(" · ")),el("p",[j.posted&&"Posted "+j.posted,j.source].filter(Boolean).join(" · ")),el("p","Send: Randy_Carroll_Resume_"+resumeFor(j.title,j.types)+".pdf"),...(g.signs.length?[el("p",(g.likely?"⚠ Possible ghost job: ":"Check: ")+g.signs.join(", "))]:[]),acts);
     return li;
   }));
   if(!all.length) $("list").append(el("li",tab==="new"?(jobs.length?"No jobs match these filters.":"Press Search for jobs to find openings."):"Nothing here yet."));
@@ -156,9 +157,10 @@ async function search(){
     if(!mcp) return say("Search can't run in this view. Open the page's claude.ai link in a browser where you're signed in (not the file preview).");
     const found = new Map(), failed = {}; let done=0, lastError="";
     const runs = Object.entries(TYPES).flatMap(([type,qs])=>qs.flatMap(q=>PLACES.map(place=>({type,q,place}))));
-    const names = Object.keys(SOURCES), total = runs.length*names.length;
+    const names = Object.keys(SOURCES), runsFor = n => runs.filter(r=>n!=="Dice"||r.type!=="Regular jobs");
+    const total = names.reduce((a,n)=>a+runsFor(n).length,0);
     await Promise.all(names.map(async source=>{
-      for(const {type,q,place} of runs){
+      for(const {type,q,place} of runsFor(source)){
         try{
           const res = await mcp.callTool(source,"search_jobs",SOURCES[source].args(q,place));
           let p = res.payload;
@@ -181,7 +183,7 @@ async function search(){
     jobs=[...found.values()]; when=new Date().toLocaleString();
     try{ localStorage.setItem("jobs",JSON.stringify({jobs,when})); }catch{}
     render();
-    if(failures) say("Some searches failed ("+Object.entries(failed).map(([n,c])=>n+": "+c+" of "+runs.length).join(", ")+"), so jobs may be missing.");
+    if(failures) say("Some searches failed ("+Object.entries(failed).map(([n,c])=>n+": "+c+" of "+runsFor(n).length).join(", ")+"), so jobs may be missing.");
   } catch(e){ say("The search stopped: "+(e?.message||e?.code||e)); }
   finally { $("go").disabled=false; }
 }
