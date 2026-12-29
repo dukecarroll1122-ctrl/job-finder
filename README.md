@@ -7,6 +7,8 @@ One-page app that searches Indeed, ZipRecruiter and Dice for tech and everyday j
 - Tracks which jobs you've applied to or hidden
 - Suggests which resume to send
 
+**App:** https://claude.ai/artifact/2e6Pwb3mSCZY6fWJpEgpU2 (private; opens only for its owner)
+
 ## Running it
 
 It runs as a Claude artifact, which supplies the job site connectors and storage. Opened as a plain file, the page loads but search does not run.
