@@ -1,5 +1,5 @@
 const assert=require("assert"),src=require("fs").readFileSync("index.html","utf8").match(/<script>([\s\S]*)<\/script>/)[1];
-const {parseJobs,paysEnough,isSenior,keyOf,zipJobs,resumeFor,ghostSigns,diceJobs,boardLinks}=new Function(src+";return {parseJobs,paysEnough,isSenior,keyOf,zipJobs,resumeFor,ghostSigns,diceJobs,boardLinks}")();
+const {parseJobs,paysEnough,isSenior,keyOf,zipJobs,resumeFor,ghostSigns,diceJobs,boardLinks,fitPrompt,ratingsByKey}=new Function(src+";return {parseJobs,paysEnough,isSenior,keyOf,zipJobs,resumeFor,ghostSigns,diceJobs,boardLinks,fitPrompt,ratingsByKey}")();
 const [j]=parseJobs("**Job Title:** IT Technician\n   **Company:** Acme\n   **Location:** Detroit, MI\n   **Posted on:** December 09, 2026\n   **Compensation:** $18 - $21 an hour\n   **View Job URL:** https://to.indeed.com/x\n");
 assert.deepStrictEqual([j.title,j.company,j.pay,j.url],["IT Technician","Acme","$18 - $21 an hour","https://to.indeed.com/x"]);
 assert(paysEnough(j.pay)&&paysEnough("")&&!paysEnough("$15 an hour")&&!paysEnough("$30,000 - $40,000 a year")&&paysEnough("From $110,000 a year"));
@@ -20,4 +20,8 @@ assert.strictEqual(resumeFor("Customer Support Associate",["Regular jobs"]),"Gen
 assert.strictEqual(resumeFor("IT Support",["IT support","Regular jobs"]),"IT");
 const links=boardLinks("warehouse","remote");
 assert(links.every(([,u])=>u.startsWith("https://")) && links[0][1].includes("keywords=warehouse%20remote"));
+assert(fitPrompt("knows Python",[j]).includes("knows Python"));
+const rated=ratingsByKey({jobs:[{n:1,fit:"Good fit",why:"w",opportunity:"o"},{n:9}]},[j]);
+assert.deepStrictEqual(Object.keys(rated),[keyOf(j)]);
+assert.strictEqual(rated[keyOf(j)].fit,"Good fit");
 console.log("ok");
