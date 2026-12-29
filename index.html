@@ -22,6 +22,7 @@ button:disabled{opacity:.6;cursor:default}
 ul{list-style:none;padding:0;margin:0}
 li{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin-bottom:8px}
 li a{color:var(--accent);font-weight:600}
+#boards a{color:var(--accent);margin-right:12px;white-space:nowrap}
 li .bar{margin:8px 0 0}
 </style>
 </head>
@@ -37,6 +38,7 @@ li .bar{margin:8px 0 0}
   <button id="ghost" aria-pressed="false">Hide possible ghost jobs</button>
 </div>
 <div class="bar" id="tabs"></div>
+<p>Also search: <span id="boards"></span></p>
 <p id="status" role="status"></p>
 <ul id="list"></ul>
 </main>
@@ -96,6 +98,17 @@ function ghostSigns(j,firstSeen,now=Date.now()){
   if(!j.pay) signs.push("no pay listed");
   return {signs, likely: age>30||seen>30};
 }
+// Boards with no connector: open their own search in a new tab.
+function boardLinks(q,place){
+  const e=encodeURIComponent, words=place==="remote"?q+" remote":q, where=place==="remote"?"":place||"Detroit, MI";
+  return [
+    ["LinkedIn","https://www.linkedin.com/jobs/search/?keywords="+e(words)+"&location="+e(where)],
+    ["Glassdoor","https://www.glassdoor.com/Job/jobs.htm?sc.keyword="+e(where?words+" "+where:words)],
+    ["USAJOBS","https://www.usajobs.gov/Search/Results?k="+e(words)+"&l="+e(where)],
+    ["Michigan Talent Connect","https://www.mitalent.org/"],
+    ["Handshake","https://app.joinhandshake.com/"]
+  ];
+}
 const isSenior = t => /\b(senior|sr\.?|lead|manager|principal|director|architect|staff|tier 3|III)\b/i.test(t);
 const keyOf = j => encodeURIComponent((j.title+"|"+j.company+"|"+j.location).toLowerCase()).replace(/\./g,"%2E").slice(0,400);
 
@@ -127,6 +140,8 @@ async function mark(j,state){
 
 function render(){
   const type=$("type").value, place=$("place").value;
+  $("boards").replaceChildren(...boardLinks((TYPES[type]||TYPES["IT support"])[0],place).map(([name,url])=>{
+    const a=el("a",name); a.href=url; a.target="_blank"; a.rel="noopener"; return a; }));
   // Saved jobs stay listed even after they drop out of search results.
   const all = tab==="new"
     ? jobs.filter(j=>!marks[keyOf(j)] && (showSenior||!isSenior(j.title)) && (!hideGhosts||!ghostSigns(j,seen[keyOf(j)]).likely) && (!type||j.types.includes(type)) && (!place||j.places.includes(place)))
